@@ -62,7 +62,7 @@ function cardHtml(
       background: transparent;
     }
     #card {
-      width: 620px;
+      width: 720px;
       background: #181b22;
       border: 1px solid #262a33;
       border-radius: 16px;
@@ -120,7 +120,7 @@ export async function renderProfileCard(
   let page;
   try {
     const browser = await getBrowser();
-    page = await browser.newPage({ deviceScaleFactor: 2 });
+    page = await browser.newPage({ deviceScaleFactor: 3 });
     await page.setContent(cardHtml(profile, parsed, when, cInfo), { waitUntil: 'load' });
     const el = await page.$('#card');
     if (!el) return null;
@@ -137,7 +137,7 @@ export async function renderProfileCard(
 const BASE_STYLES = `
   * { box-sizing: border-box; margin: 0; }
   body { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: transparent; }
-  #card { width: 620px; background: #181b22; border: 1px solid #262a33; border-radius: 16px; padding: 28px 30px; color: #e6e8eb; }
+  #card { width: 720px; background: #181b22; border: 1px solid #262a33; border-radius: 16px; padding: 28px 30px; color: #e6e8eb; }
   .head { display: flex; align-items: center; justify-content: space-between; }
   .title { font-size: 24px; font-weight: 700; }
   .sub { color: #8a929e; font-size: 13px; margin-top: 4px; }
@@ -195,7 +195,7 @@ function summaryCardHtml(
     .plat-grid { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
     .plat-metric { display: flex; flex-direction: column; gap: 2px; }
     .plat-label { font-size: 10px; font-weight: 600; color: #8a929e; text-transform: uppercase; letter-spacing: 0.05em; }
-    .plat-val { font-size: 18px; font-weight: 700; color: #e6e8eb; }
+    .plat-val { font-size: 16px; font-weight: 700; color: #e6e8eb; }
     .plat-val.dep { color: #82aaff; }
     .plat-val.pos { color: #6ce19a; }
     .plat-val.neg { color: #ff5d5d; }
@@ -203,7 +203,7 @@ function summaryCardHtml(
     .total-bar { background: #0f1115; border: 1px solid #3a3f4b; border-radius: 12px; padding: 16px 18px; }
     .total-label { font-size: 11px; font-weight: 700; color: #8a929e; text-transform: uppercase; letter-spacing: 0.08em; margin-bottom: 10px; }
     .total-grid { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
-    .total-val { font-size: 22px; font-weight: 700; }
+    .total-val { font-size: 18px; font-weight: 700; }
     .missing { font-size: 11px; color: #fbbf24; margin-top: 12px; }
   </style></head><body>
     <div id="card">
@@ -241,7 +241,7 @@ export async function renderSummaryCard(
   let page;
   try {
     const browser = await getBrowser();
-    page = await browser.newPage({ deviceScaleFactor: 2 });
+    page = await browser.newPage({ deviceScaleFactor: 3 });
     await page.setContent(summaryCardHtml(period, dateLabel, platforms, totalDep, totalWith, fetched, total, missingNames), { waitUntil: 'load' });
     const el = await page.$('#card');
     if (!el) return null;
@@ -336,7 +336,7 @@ export async function renderRankingsCard(
   let page;
   try {
     const browser = await getBrowser();
-    page = await browser.newPage({ deviceScaleFactor: 2 });
+    page = await browser.newPage({ deviceScaleFactor: 3 });
     await page.setContent(rankingsCardHtml(period, dateLabel, ranked), { waitUntil: 'load' });
     const el = await page.$('#card');
     if (!el) return null;
@@ -406,7 +406,7 @@ export async function renderStatusCard(
   let page;
   try {
     const browser = await getBrowser();
-    page = await browser.newPage({ deviceScaleFactor: 2 });
+    page = await browser.newPage({ deviceScaleFactor: 3 });
     await page.setContent(statusCardHtml(dateLabel, groups, loggedIn, total), { waitUntil: 'load' });
     const el = await page.$('#card');
     if (!el) return null;

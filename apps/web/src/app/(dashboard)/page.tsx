@@ -26,6 +26,27 @@ interface TodayScrape {
   profile: { name: string; kind: string };
 }
 
+interface SummaryPlatform {
+  kind: string;
+  count: number;
+  dep: number;
+  with: number;
+  net: number;
+  convLabels: string[];
+}
+
+interface SummaryData {
+  period: string;
+  date: string;
+  fetched: number;
+  total: number;
+  platforms: SummaryPlatform[];
+  totalDep: number;
+  totalWith: number;
+  totalNet: number;
+  missing: { name: string; status: string }[];
+}
+
 interface SchedulerInfo {
   settings: { fetch: { enabled: boolean; intervalMs: number }; refresh: { enabled: boolean; intervalMs: number } };
   runtime: { fetchTimers: number; refreshTimers: number; runningCount: number };
@@ -123,6 +144,9 @@ export default function DashboardHome() {
   const [scheduler, setScheduler] = useState<SchedulerInfo | null>(null);
   const [activity, setActivity] = useState<ActivityEntry[]>([]);
   const [weekScrapes, setWeekScrapes] = useState<TodayScrape[]>([]);
+  const [summaryToday, setSummaryToday] = useState<SummaryData | null>(null);
+  const [summaryYesterday, setSummaryYesterday] = useState<SummaryData | null>(null);
+  const [summaryPeriod, setSummaryPeriod] = useState<'today' | 'yesterday'>('today');
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -138,6 +162,12 @@ export default function DashboardHome() {
       const fromStr = `${from.getFullYear()}-${String(from.getMonth() + 1).padStart(2, '0')}-${String(from.getDate()).padStart(2, '0')}`;
       promises.push(
         api.get<TodayScrape[]>(`/scrapes/report?from=${fromStr}&to=${toStr}`).then(setWeekScrapes).catch(() => {})
+      );
+      promises.push(
+        api.get<SummaryData>('/scrapes/summary?period=today').then(setSummaryToday).catch(() => {})
+      );
+      promises.push(
+        api.get<SummaryData>('/scrapes/summary?period=yesterday').then(setSummaryYesterday).catch(() => {})
       );
     }
     if (hasPrivilege('settings.view')) {
@@ -395,38 +425,79 @@ export default function DashboardHome() {
         )}
       </div>
 
-      {/* ── Row 3: Platform summary ── */}
-      {platformSummary.length > 1 && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-          {platformSummary.map(([kind, data]) => {
-            const net = data.dep - data.wd;
-            return (
-              <div key={kind} className="p-4 rounded-sm bg-surface border border-border">
-                <div className="flex items-center justify-between mb-2">
-                  <span className={`badge badge-${kind.toLowerCase()}`}>{kind}</span>
-                  <span className="text-[11px] text-muted">{data.count} profiles</span>
+      {/* ── Row 3: Platform summary with currency conversions ── */}
+      {(summaryToday || summaryYesterday) && (() => {
+        const summary = summaryPeriod === 'yesterday' ? summaryYesterday : summaryToday;
+        if (!summary) return null;
+        return (
+          <div>
+            <div className="flex justify-between items-center mb-2">
+              <h3 className="text-sm font-semibold">Platform Summary</h3>
+              <div className="flex items-center gap-1">
+                <span className="text-[11px] text-muted mr-2">{summary.fetched}/{summary.total} fetched</span>
+                <button
+                  className={`px-2.5 py-1 text-[11px] font-semibold rounded-l border border-border ${summaryPeriod === 'today' ? 'bg-accent text-white border-accent' : 'bg-surface text-muted'}`}
+                  onClick={() => setSummaryPeriod('today')}
+                >Today</button>
+                <button
+                  className={`px-2.5 py-1 text-[11px] font-semibold rounded-r border border-border border-l-0 ${summaryPeriod === 'yesterday' ? 'bg-accent text-white border-accent' : 'bg-surface text-muted'}`}
+                  onClick={() => setSummaryPeriod('yesterday')}
+                >Yesterday</button>
+              </div>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+              {summary.platforms.map((p) => (
+                <div key={p.kind} className="p-4 rounded-sm bg-surface border border-border">
+                  <div className="flex items-center justify-between mb-3">
+                    <span className={`badge badge-${p.kind.toLowerCase()}`}>{p.kind}</span>
+                    <span className="text-[11px] text-muted">{p.count} profile{p.count > 1 ? 's' : ''}</span>
+                  </div>
+                  <div className="grid grid-cols-3 gap-2">
+                    <div>
+                      <div className="text-[10px] text-muted uppercase font-semibold">Deposits</div>
+                      <div className="text-sm font-bold tabular-nums text-accent">{fmt(p.dep, true)}</div>
+                    </div>
+                    <div>
+                      <div className="text-[10px] text-muted uppercase font-semibold">Withdrawals</div>
+                      <div className="text-sm font-bold tabular-nums">{fmt(p.with, true)}</div>
+                    </div>
+                    <div>
+                      <div className="text-[10px] text-muted uppercase font-semibold">Net Flow</div>
+                      <div className={`text-sm font-bold tabular-nums ${p.net >= 0 ? 'text-success' : 'text-error'}`}>
+                        {p.net >= 0 ? '+' : ''}{fmt(p.net, true)}
+                      </div>
+                    </div>
+                  </div>
+                  {p.convLabels.length > 0 && (
+                    <div className="text-[11px] text-success mt-2 font-medium">{p.convLabels.join(' · ')}</div>
+                  )}
                 </div>
-                <div className="grid grid-cols-3 gap-2 text-center">
+              ))}
+
+              {/* Total card */}
+              <div className="p-4 rounded-sm bg-surface border-2 border-border sm:col-span-2 lg:col-span-3">
+                <div className="text-[10px] text-muted uppercase font-bold tracking-wide mb-2">Total</div>
+                <div className="grid grid-cols-3 gap-4">
                   <div>
-                    <div className="text-[10px] text-muted uppercase">Deposits</div>
-                    <div className="text-sm font-semibold tabular-nums">{fmtCompact(data.dep, true)}</div>
+                    <div className="text-[10px] text-muted uppercase font-semibold">Deposits</div>
+                    <div className="text-lg font-bold tabular-nums text-accent">{fmt(summary.totalDep, true)}</div>
                   </div>
                   <div>
-                    <div className="text-[10px] text-muted uppercase">Withdrawals</div>
-                    <div className="text-sm font-semibold tabular-nums">{fmtCompact(data.wd, true)}</div>
+                    <div className="text-[10px] text-muted uppercase font-semibold">Withdrawals</div>
+                    <div className="text-lg font-bold tabular-nums">{fmt(summary.totalWith, true)}</div>
                   </div>
                   <div>
-                    <div className="text-[10px] text-muted uppercase">Net</div>
-                    <div className={`text-sm font-bold tabular-nums ${net >= 0 ? 'text-success' : 'text-error'}`}>
-                      {net >= 0 ? '+' : ''}{fmtCompact(net, true)}
+                    <div className="text-[10px] text-muted uppercase font-semibold">Net Flow</div>
+                    <div className={`text-lg font-bold tabular-nums ${summary.totalNet >= 0 ? 'text-success' : 'text-error'}`}>
+                      {summary.totalNet >= 0 ? '+' : ''}{fmt(summary.totalNet, true)}
                     </div>
                   </div>
                 </div>
               </div>
-            );
-          })}
-        </div>
-      )}
+            </div>
+          </div>
+        );
+      })()}
 
       {/* ── Row 4: Profile table + Activity sidebar ── */}
       <div className={`grid gap-4 ${activity.length > 0 ? 'grid-cols-1 lg:grid-cols-[1fr_320px]' : 'grid-cols-1'}`}>

@@ -13,6 +13,7 @@ import { ScrapesService } from './scrapes.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { PrivilegesGuard, Privileges } from '../auth/privileges.guard';
+import { currencyForPlatform, getExchangeRates, convertedLabels } from '../common/currency';
 
 @Controller('scrapes')
 @UseGuards(JwtAuthGuard, PrivilegesGuard)
@@ -82,6 +83,71 @@ export class ScrapesController {
       from: fromDate,
       to: toDate,
     });
+  }
+
+  @Get('summary')
+  @Privileges('profiles.view')
+  async getSummary(@Query('period') period?: string) {
+    const { businessDayDate, yesterdayBusinessDate } = await import('../common/business-day');
+    const targetDate = period === 'yesterday' ? yesterdayBusinessDate() : businessDayDate();
+
+    const [scrapes, profiles] = await Promise.all([
+      this.prisma.scrape.findMany({
+        where: { reportDate: targetDate },
+        include: { profile: true },
+      }),
+      this.prisma.profile.findMany(),
+    ]);
+
+    const byPlatform: Record<string, { dep: number; with: number; count: number; convLabels: string[] }> = {};
+    let totalDep = 0;
+    let totalWith = 0;
+
+    const rates = await getExchangeRates();
+
+    for (const s of scrapes) {
+      const dep = s.totalDepositAmount ? Number(s.totalDepositAmount) : 0;
+      const wit = s.totalWithdrawalAmount ? Number(s.totalWithdrawalAmount) : 0;
+      totalDep += dep;
+      totalWith += wit;
+      const kind = s.profile?.kind || 'UNKNOWN';
+      if (!byPlatform[kind]) byPlatform[kind] = { dep: 0, with: 0, count: 0, convLabels: [] };
+      byPlatform[kind].dep += dep;
+      byPlatform[kind].with += wit;
+      byPlatform[kind].count++;
+    }
+
+    for (const [kind, data] of Object.entries(byPlatform)) {
+      if (rates) {
+        const currency = currencyForPlatform(kind);
+        data.convLabels = convertedLabels(data.dep, currency, rates);
+      }
+    }
+
+    const fetched = scrapes.length;
+    const total = profiles.length;
+    const missing = profiles
+      .filter((p) => !scrapes.find((s) => s.profileId === p.id))
+      .map((p) => ({ name: p.name, status: p.status || 'NEVER' }));
+
+    return {
+      period: period === 'yesterday' ? 'yesterday' : 'today',
+      date: targetDate.toISOString().slice(0, 10),
+      fetched,
+      total,
+      platforms: Object.entries(byPlatform).map(([kind, data]) => ({
+        kind,
+        count: data.count,
+        dep: data.dep,
+        with: data.with,
+        net: data.dep - data.with,
+        convLabels: data.convLabels,
+      })),
+      totalDep,
+      totalWith,
+      totalNet: totalDep - totalWith,
+      missing,
+    };
   }
 
   @Post('fetch/:profileId')
