@@ -1163,10 +1163,16 @@ export class TelegramService implements OnModuleInit, OnModuleDestroy {
       }
 
       if (profiles.length > totalProfiles) {
+        const statusEmoji: Record<string, string> = {
+          LOGGED_IN: '🟢', LOGGED_OUT: '🔴', ACCESS_DENIED: '🚫', ERROR: '🟡', NEVER: '⚪',
+        };
         const missing = profiles.filter((p) => !scrapes.find((s) => s.profileId === p.id));
-        const missingNames = missing.slice(0, 5).map((p) => p.name).join(', ');
+        const missingLabels = missing.slice(0, 5).map((p) => {
+          const icon = statusEmoji[p.status || 'NEVER'] || '❓';
+          return `${icon}${p.name}`;
+        }).join(', ');
         const extra = missing.length > 5 ? ` +${missing.length - 5} more` : '';
-        lines.push(`\n⚠️ <i>Not fetched: ${esc(missingNames)}${extra}</i>`);
+        lines.push(`\n⚠️ <i>Not fetched: ${esc(missingLabels)}${extra}</i>`);
       }
 
       const text = lines.join('\n');
@@ -1189,7 +1195,10 @@ export class TelegramService implements OnModuleInit, OnModuleDestroy {
           return { kind, count: data.count, dep: data.dep, with: data.with, convLabels };
         });
         const missing = profiles.filter((p) => !scrapes.find((s) => s.profileId === p.id));
-        const missingNames = missing.map((p) => p.name);
+        const imgStatusEmoji: Record<string, string> = {
+          LOGGED_IN: '🟢', LOGGED_OUT: '🔴', ACCESS_DENIED: '🚫', ERROR: '🟡', NEVER: '⚪',
+        };
+        const missingNames = missing.map((p) => `${imgStatusEmoji[p.status || 'NEVER'] || '❓'}${p.name}`);
         png = await renderSummaryCard(
           periodLabel, dateLabel, platformData, totalDep, totalWith, totalProfiles, profiles.length, missingNames,
         );

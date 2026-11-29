@@ -46,7 +46,8 @@ export class SchedulerService implements OnModuleInit, OnModuleDestroy {
     this.started = true;
     await this.rescheduleAll();
     this.logger.log('Scheduler initialized');
-    this.logs.logEvent({ type: 'scheduler', message: this.describeSettings('Scheduler started — ') });
+    const profileCount = (await this.prisma.profile.count());
+    this.logs.logEvent({ type: 'scheduler', message: this.describeSettings('Scheduler started — ') + ` · ${profileCount} profiles queued (staggered 5s apart)` });
   }
 
   onModuleDestroy() {
@@ -80,8 +81,10 @@ export class SchedulerService implements OnModuleInit, OnModuleDestroy {
     this.stop();
     this.started = true;
     const profiles = await this.prisma.profile.findMany();
-    for (const p of profiles) {
-      this.scheduleProfile(p);
+    for (let i = 0; i < profiles.length; i++) {
+      const p = profiles[i];
+      this.scheduleFetch(p.id, i * 5_000);
+      this.scheduleRefresh(p.id);
     }
   }
 
@@ -109,20 +112,15 @@ export class SchedulerService implements OnModuleInit, OnModuleDestroy {
     return this.running.has(profileId);
   }
 
-  private scheduleProfile(profile: { id: string }) {
-    this.scheduleFetch(profile.id);
-    this.scheduleRefresh(profile.id);
-  }
-
   private clearTimer(map: Map<string, ReturnType<typeof setTimeout>>, id: string) {
     const t = map.get(id);
     if (t) { clearTimeout(t); map.delete(id); }
   }
 
-  private scheduleFetch(profileId: string) {
+  private scheduleFetch(profileId: string, initialDelayMs?: number) {
     this.clearTimer(this.fetchTimers, profileId);
     if (!this.started || !this.settings.fetch.enabled) return;
-    const delay = this.settings.fetch.intervalMs + Math.floor(Math.random() * 1000);
+    const delay = initialDelayMs ?? (this.settings.fetch.intervalMs + Math.floor(Math.random() * 1000));
     this.fetchTimers.set(profileId, setTimeout(() => this.runFetchTick(profileId), delay));
   }
 
