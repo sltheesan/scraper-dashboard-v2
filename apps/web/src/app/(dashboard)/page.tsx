@@ -28,10 +28,14 @@ interface TodayScrape {
 
 interface SummaryPlatform {
   kind: string;
+  currency: string;
   count: number;
   dep: number;
   with: number;
   net: number;
+  depUsd: number;
+  withUsd: number;
+  netUsd: number;
   convLabels: string[];
 }
 
@@ -44,6 +48,9 @@ interface SummaryData {
   totalDep: number;
   totalWith: number;
   totalNet: number;
+  totalDepUsd: number;
+  totalWithUsd: number;
+  totalNetUsd: number;
   missing: { name: string; status: string }[];
 }
 
@@ -74,10 +81,14 @@ function fmtCompact(n: number, isAmount = false): string {
   return isAmount ? n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : n.toLocaleString('en-US');
 }
 
-function fmtCurrency(n: number): string {
-  if (Math.abs(n) >= 1_000_000) return '฿' + (n / 1_000_000).toFixed(1) + 'M';
-  if (Math.abs(n) >= 10_000) return '฿' + (n / 1_000).toFixed(1) + 'K';
-  return '฿' + n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const CURRENCY_SYMBOLS: Record<string, string> = { USD: '$', THB: '฿', IDR: 'Rp ', MYR: 'RM ' };
+const PLATFORM_CURRENCY: Record<string, string> = { CGAMING: 'IDR', ZOOMWLB: 'IDR', ONEOPSPORTAL: 'THB' };
+
+function fmtCurrency(n: number, cur = 'IDR'): string {
+  const sym = CURRENCY_SYMBOLS[cur] ?? cur + ' ';
+  if (Math.abs(n) >= 1_000_000) return sym + (n / 1_000_000).toFixed(1) + 'M';
+  if (Math.abs(n) >= 10_000) return sym + (n / 1_000).toFixed(1) + 'K';
+  return sym + n.toLocaleString('en-US', { maximumFractionDigits: cur === 'IDR' ? 0 : 2 });
 }
 
 function fmt(n: number, isAmount = false): string {
@@ -299,24 +310,31 @@ export default function DashboardHome() {
       )}
 
       {/* ── Row 1: Today's financial KPIs ── */}
-      {todayScrapes.length > 0 && (
+      {todayScrapes.length > 0 && (() => {
+        const netUsd = summaryToday?.totalNetUsd ?? 0;
+        const depUsd = summaryToday?.totalDepUsd ?? 0;
+        const withUsd = summaryToday?.totalWithUsd ?? 0;
+        const yNetUsd = summaryYesterday?.totalNetUsd ?? null;
+        const yDepUsd = summaryYesterday?.totalDepUsd ?? null;
+        const yWithUsd = summaryYesterday?.totalWithUsd ?? null;
+        return (
         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3">
           {/* Net Flow hero */}
           <div className={`p-4 rounded-sm border ${
-            todayTotals.net >= 0
+            netUsd >= 0
               ? 'bg-[rgba(52,211,153,0.06)] border-[rgba(52,211,153,0.2)]'
               : 'bg-[rgba(239,68,68,0.06)] border-[rgba(239,68,68,0.2)]'
           }`}>
             <div className="flex items-center justify-between">
               <div className="text-[10px] font-semibold text-muted uppercase tracking-wide">Today Net Flow</div>
-              {yesterdayTotals && <Delta current={todayTotals.net} previous={yesterdayTotals.net} isCurrency />}
+              {yNetUsd !== null && <Delta current={netUsd} previous={yNetUsd} isCurrency />}
             </div>
-            <div className={`text-2xl font-bold mt-0.5 tabular-nums ${todayTotals.net >= 0 ? 'text-success' : 'text-error'}`}>
-              {todayTotals.net >= 0 ? '+' : ''}{fmtCurrency(todayTotals.net)}
+            <div className={`text-2xl font-bold mt-0.5 tabular-nums ${netUsd >= 0 ? 'text-success' : 'text-error'}`}>
+              {netUsd >= 0 ? '+' : ''}{fmtCurrency(netUsd, 'USD')}
             </div>
             {weekDaily.length > 1 && (
               <div className="mt-1.5">
-                <Sparkline values={weekDaily.map(([, d]) => d.dep - d.wd)} color={todayTotals.net >= 0 ? '#199e70' : '#e66767'} height={22} />
+                <Sparkline values={weekDaily.map(([, d]) => d.dep - d.wd)} color={netUsd >= 0 ? '#199e70' : '#e66767'} height={22} />
               </div>
             )}
           </div>
@@ -325,9 +343,9 @@ export default function DashboardHome() {
           <div className="p-4 rounded-sm bg-surface border border-border">
             <div className="flex items-center justify-between">
               <div className="text-[10px] font-semibold text-muted uppercase tracking-wide">Deposits</div>
-              {yesterdayTotals && <Delta current={todayTotals.dep} previous={yesterdayTotals.dep} isCurrency />}
+              {yDepUsd !== null && <Delta current={depUsd} previous={yDepUsd} isCurrency />}
             </div>
-            <div className="text-xl font-bold mt-0.5 tabular-nums">{fmtCurrency(todayTotals.dep)}</div>
+            <div className="text-xl font-bold mt-0.5 tabular-nums">{fmtCurrency(depUsd, 'USD')}</div>
             <div className="text-[11px] text-muted mt-0.5 tabular-nums">{fmt(todayTotals.depCount)} txns</div>
             {weekDaily.length > 1 && (
               <div className="mt-1"><Sparkline values={weekDaily.map(([, d]) => d.dep)} color="#3987e5" height={20} /></div>
@@ -338,9 +356,9 @@ export default function DashboardHome() {
           <div className="p-4 rounded-sm bg-surface border border-border">
             <div className="flex items-center justify-between">
               <div className="text-[10px] font-semibold text-muted uppercase tracking-wide">Withdrawals</div>
-              {yesterdayTotals && <Delta current={todayTotals.wd} previous={yesterdayTotals.wd} isCurrency />}
+              {yWithUsd !== null && <Delta current={withUsd} previous={yWithUsd} isCurrency />}
             </div>
-            <div className="text-xl font-bold mt-0.5 tabular-nums">{fmtCurrency(todayTotals.wd)}</div>
+            <div className="text-xl font-bold mt-0.5 tabular-nums">{fmtCurrency(withUsd, 'USD')}</div>
             <div className="text-[11px] text-muted mt-0.5 tabular-nums">{fmt(todayTotals.wdCount)} txns</div>
             {weekDaily.length > 1 && (
               <div className="mt-1"><Sparkline values={weekDaily.map(([, d]) => d.wd)} color="#d95926" height={20} /></div>
@@ -360,7 +378,8 @@ export default function DashboardHome() {
             )}
           </div>
         </div>
-      )}
+        );
+      })()}
 
       {/* ── Row 2: System health strip ── */}
       <div className="flex flex-col lg:flex-row gap-3">
@@ -455,41 +474,43 @@ export default function DashboardHome() {
                   <div className="grid grid-cols-3 gap-2">
                     <div>
                       <div className="text-[10px] text-muted uppercase font-semibold">Deposits</div>
-                      <div className="text-sm font-bold tabular-nums text-accent">{fmt(p.dep, true)}</div>
+                      <div className="text-sm font-bold tabular-nums text-accent">{fmtCurrency(p.dep, p.currency)}</div>
+                      <div className="text-[10px] text-muted tabular-nums">{fmtCurrency(p.depUsd, 'USD')}</div>
                     </div>
                     <div>
                       <div className="text-[10px] text-muted uppercase font-semibold">Withdrawals</div>
-                      <div className="text-sm font-bold tabular-nums">{fmt(p.with, true)}</div>
+                      <div className="text-sm font-bold tabular-nums">{fmtCurrency(p.with, p.currency)}</div>
+                      <div className="text-[10px] text-muted tabular-nums">{fmtCurrency(p.withUsd, 'USD')}</div>
                     </div>
                     <div>
                       <div className="text-[10px] text-muted uppercase font-semibold">Net Flow</div>
                       <div className={`text-sm font-bold tabular-nums ${p.net >= 0 ? 'text-success' : 'text-error'}`}>
-                        {p.net >= 0 ? '+' : ''}{fmt(p.net, true)}
+                        {p.net >= 0 ? '+' : ''}{fmtCurrency(p.net, p.currency)}
+                      </div>
+                      <div className={`text-[10px] tabular-nums ${p.netUsd >= 0 ? 'text-success' : 'text-error'}`}>
+                        {p.netUsd >= 0 ? '+' : ''}{fmtCurrency(p.netUsd, 'USD')}
                       </div>
                     </div>
                   </div>
-                  {p.convLabels.length > 0 && (
-                    <div className="text-[11px] text-success mt-2 font-medium">{p.convLabels.join(' · ')}</div>
-                  )}
                 </div>
               ))}
 
               {/* Total card */}
               <div className="p-4 rounded-sm bg-surface border-2 border-border sm:col-span-2 lg:col-span-3">
-                <div className="text-[10px] text-muted uppercase font-bold tracking-wide mb-2">Total</div>
+                <div className="text-[10px] text-muted uppercase font-bold tracking-wide mb-2">Total (USD)</div>
                 <div className="grid grid-cols-3 gap-4">
                   <div>
                     <div className="text-[10px] text-muted uppercase font-semibold">Deposits</div>
-                    <div className="text-lg font-bold tabular-nums text-accent">{fmt(summary.totalDep, true)}</div>
+                    <div className="text-lg font-bold tabular-nums text-accent">{fmtCurrency(summary.totalDepUsd, 'USD')}</div>
                   </div>
                   <div>
                     <div className="text-[10px] text-muted uppercase font-semibold">Withdrawals</div>
-                    <div className="text-lg font-bold tabular-nums">{fmt(summary.totalWith, true)}</div>
+                    <div className="text-lg font-bold tabular-nums">{fmtCurrency(summary.totalWithUsd, 'USD')}</div>
                   </div>
                   <div>
                     <div className="text-[10px] text-muted uppercase font-semibold">Net Flow</div>
-                    <div className={`text-lg font-bold tabular-nums ${summary.totalNet >= 0 ? 'text-success' : 'text-error'}`}>
-                      {summary.totalNet >= 0 ? '+' : ''}{fmt(summary.totalNet, true)}
+                    <div className={`text-lg font-bold tabular-nums ${summary.totalNetUsd >= 0 ? 'text-success' : 'text-error'}`}>
+                      {summary.totalNetUsd >= 0 ? '+' : ''}{fmtCurrency(summary.totalNetUsd, 'USD')}
                     </div>
                   </div>
                 </div>
@@ -535,6 +556,7 @@ export default function DashboardHome() {
                     const wd = p.scrape ? numVal(p.scrape.totalWithdrawalAmount) : 0;
                     const net = dep - wd;
                     const isIssue = ISSUE_STATUSES.includes(p.status);
+                    const cur = PLATFORM_CURRENCY[p.kind] ?? 'IDR';
                     return (
                       <tr key={p.id} className={isIssue ? 'bg-[rgba(239,68,68,0.03)]' : ''}>
                         <td className="cell-name">
@@ -548,15 +570,15 @@ export default function DashboardHome() {
                         {todayScrapes.length > 0 && (
                           <>
                             <td className="text-right tabular-nums text-xs hidden md:table-cell">
-                              {p.scrape ? fmtCurrency(dep) : <span className="text-muted">—</span>}
+                              {p.scrape ? fmtCurrency(dep, cur) : <span className="text-muted">—</span>}
                             </td>
                             <td className="text-right tabular-nums text-xs hidden md:table-cell">
-                              {p.scrape ? fmtCurrency(wd) : <span className="text-muted">—</span>}
+                              {p.scrape ? fmtCurrency(wd, cur) : <span className="text-muted">—</span>}
                             </td>
                             <td className={`text-right tabular-nums text-xs ${p.scrape ? 'font-semibold' : ''} ${
                               p.scrape ? (net >= 0 ? 'text-success' : 'text-error') : 'text-muted'
                             }`}>
-                              {p.scrape ? `${net >= 0 ? '+' : ''}${fmtCurrency(net)}` : '—'}
+                              {p.scrape ? `${net >= 0 ? '+' : ''}${fmtCurrency(net, cur)}` : '—'}
                             </td>
                           </>
                         )}

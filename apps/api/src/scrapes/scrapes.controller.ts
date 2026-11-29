@@ -13,7 +13,7 @@ import { ScrapesService } from './scrapes.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { PrivilegesGuard, Privileges } from '../auth/privileges.guard';
-import { currencyForPlatform, getExchangeRates, convertedLabels } from '../common/currency';
+import { currencyForPlatform, getExchangeRates, convertedLabels, convert } from '../common/currency';
 
 @Controller('scrapes')
 @UseGuards(JwtAuthGuard, PrivilegesGuard)
@@ -117,10 +117,17 @@ export class ScrapesController {
       byPlatform[kind].count++;
     }
 
+    let totalDepUsd = 0;
+    let totalWithUsd = 0;
+
     for (const [kind, data] of Object.entries(byPlatform)) {
+      const currency = currencyForPlatform(kind);
       if (rates) {
-        const currency = currencyForPlatform(kind);
         data.convLabels = convertedLabels(data.dep, currency, rates);
+        const depUsd = convert(data.dep, currency, 'USD', rates);
+        const withUsd = convert(data.with, currency, 'USD', rates);
+        totalDepUsd += depUsd ?? 0;
+        totalWithUsd += withUsd ?? 0;
       }
     }
 
@@ -135,17 +142,29 @@ export class ScrapesController {
       date: targetDate.toISOString().slice(0, 10),
       fetched,
       total,
-      platforms: Object.entries(byPlatform).map(([kind, data]) => ({
-        kind,
-        count: data.count,
-        dep: data.dep,
-        with: data.with,
-        net: data.dep - data.with,
-        convLabels: data.convLabels,
-      })),
+      platforms: Object.entries(byPlatform).map(([kind, data]) => {
+        const currency = currencyForPlatform(kind);
+        const depUsd = rates ? convert(data.dep, currency, 'USD', rates) : null;
+        const withUsd = rates ? convert(data.with, currency, 'USD', rates) : null;
+        return {
+          kind,
+          currency,
+          count: data.count,
+          dep: data.dep,
+          with: data.with,
+          net: data.dep - data.with,
+          depUsd: depUsd ?? 0,
+          withUsd: withUsd ?? 0,
+          netUsd: (depUsd ?? 0) - (withUsd ?? 0),
+          convLabels: data.convLabels,
+        };
+      }),
       totalDep,
       totalWith,
       totalNet: totalDep - totalWith,
+      totalDepUsd,
+      totalWithUsd,
+      totalNetUsd: totalDepUsd - totalWithUsd,
       missing,
     };
   }
