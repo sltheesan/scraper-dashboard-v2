@@ -114,8 +114,11 @@ const PAGE_SIZE = 20;
 export default function ProfilesPage() {
   const { user, hasPrivilege } = useAuth();
   const { toast } = useToast();
+  const canCreate = hasPrivilege('profiles.create');
   const canEdit = hasPrivilege('profiles.edit');
   const canDelete = hasPrivilege('profiles.delete');
+  const canLogin = hasPrivilege('profiles.login');
+  const canFetch = hasPrivilege('profiles.fetch');
 
   const [profiles, setProfiles] = useState<Profile[]>([]);
   const [loading, setLoading] = useState(true);
@@ -298,6 +301,7 @@ export default function ProfilesPage() {
   const [copied, setCopied] = useState('');
   const [fetchResult, setFetchResult] = useState<FetchResultData | null>(null);
   const [fullFetchResult, setFullFetchResult] = useState<FullFetchResultData | null>(null);
+  const [fetchAllProgress, setFetchAllProgress] = useState<{ running: boolean; current: number; total: number; done: number; failed: number } | null>(null);
 
   function copyToClipboard(text: string, label: string) {
     navigator.clipboard.writeText(text);
@@ -479,6 +483,35 @@ export default function ProfilesPage() {
     }
   }
 
+  async function handleFetchAll() {
+    if (fetchAllProgress?.running) return;
+    const list = profiles.filter((p) => p.status !== 'ACCESS_DENIED');
+    if (!list.length) return;
+    setFetchAllProgress({ running: true, current: 0, total: list.length, done: 0, failed: 0 });
+    let done = 0;
+    let failed = 0;
+    for (let i = 0; i < list.length; i++) {
+      const p = list[i];
+      setFetchAllProgress({ running: true, current: i + 1, total: list.length, done, failed });
+      setBusyActions((prev) => ({ ...prev, [p.id]: 'fetch' }));
+      try {
+        await api.post(`/profiles/${p.id}/fetch`, { period: 'today' });
+        done++;
+      } catch {
+        failed++;
+      } finally {
+        setBusyActions((prev) => {
+          const next = { ...prev };
+          delete next[p.id];
+          return next;
+        });
+      }
+    }
+    setFetchAllProgress({ running: false, current: list.length, total: list.length, done, failed });
+    toast(`Fetch All complete: ${done} succeeded, ${failed} failed`, failed > 0 ? 'error' : 'success');
+    await loadProfiles();
+  }
+
   if (loading) return (
     <div className="space-y-3">
       <div className="flex justify-between items-center">
@@ -522,11 +555,24 @@ export default function ProfilesPage() {
             ))}
           </select>
         </div>
-        {canEdit && (
-          <button className="btn btn-primary whitespace-nowrap" onClick={openCreate}>
-            + New Profile
-          </button>
-        )}
+        <div className="flex gap-2">
+          {canFetch && (
+            <button
+              className="btn btn-ghost whitespace-nowrap"
+              disabled={!!fetchAllProgress?.running}
+              onClick={handleFetchAll}
+            >
+              {fetchAllProgress?.running
+                ? `Fetching ${fetchAllProgress.current}/${fetchAllProgress.total}...`
+                : 'Fetch All'}
+            </button>
+          )}
+          {canCreate && (
+            <button className="btn btn-primary whitespace-nowrap" onClick={openCreate}>
+              + New Profile
+            </button>
+          )}
+        </div>
       </div>
 
       {error && <div className="error-msg">{error}</div>}
@@ -1141,7 +1187,7 @@ export default function ProfilesPage() {
       {profiles.length === 0 ? (
         <div className="empty-state">
           <p>No profiles yet.</p>
-          {canEdit && <p>Click &quot;+ New Profile&quot; to create one.</p>}
+          {canCreate && <p>Click &quot;+ New Profile&quot; to create one.</p>}
         </div>
       ) : (
         <div className="dt-container">
@@ -1223,15 +1269,17 @@ export default function ProfilesPage() {
                     </td>
                     <td>
                       <div className="flex gap-1.5 flex-wrap">
-                        {canEdit && (
+                        {canLogin && (
+                          <button
+                            className="btn btn-sm btn-ghost"
+                            disabled={!!busyActions[p.id]}
+                            onClick={() => handleLogin(p)}
+                          >
+                            {busyActions[p.id] === 'login' ? '...' : 'Login'}
+                          </button>
+                        )}
+                        {canFetch && (
                           <>
-                            <button
-                              className="btn btn-sm btn-ghost"
-                              disabled={!!busyActions[p.id]}
-                              onClick={() => handleLogin(p)}
-                            >
-                              {busyActions[p.id] === 'login' ? '...' : 'Login'}
-                            </button>
                             <button
                               className="btn btn-sm btn-primary"
                               disabled={!!busyActions[p.id]}
@@ -1253,10 +1301,12 @@ export default function ProfilesPage() {
                             >
                               {busyActions[p.id] === 'full' ? '...' : 'Full'}
                             </button>
-                            <button className="btn btn-sm btn-ghost" onClick={() => openEdit(p)}>
-                              Edit
-                            </button>
                           </>
+                        )}
+                        {canEdit && (
+                          <button className="btn btn-sm btn-ghost" onClick={() => openEdit(p)}>
+                            Edit
+                          </button>
                         )}
                         {canDelete && (
                           <button
