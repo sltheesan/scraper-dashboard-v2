@@ -25,6 +25,9 @@ export class SchedulerService implements OnModuleInit, OnModuleDestroy {
   private readonly refreshTimers = new Map<string, ReturnType<typeof setTimeout>>();
   private readonly running = new Set<string>();
   private readonly previousStatus = new Map<string, string>();
+  private readonly retryCount = new Map<string, number>();
+  private readonly MAX_RETRIES = 3;
+  private readonly RETRY_DELAY_MS = 120_000;
   private settings: SchedulerSettings = { ...DEFAULT_SETTINGS };
   private started = false;
 
@@ -140,6 +143,7 @@ export class SchedulerService implements OnModuleInit, OnModuleDestroy {
     this.running.add(profileId);
 
     let profileName: string | undefined;
+    let shouldRetry = false;
     try {
       if (!this.scrapesService) return;
       const profile = await this.prisma.profile.findUnique({ where: { id: profileId } });
@@ -166,18 +170,36 @@ export class SchedulerService implements OnModuleInit, OnModuleDestroy {
         }
       } else {
         this.previousStatus.set(profileId, 'LOGGED_IN');
-        this.logs.logEvent({
-          type: 'fetch',
-          profileId,
-          message: result.scrape ? `${profile.name}: scraped + saved` : `${profile.name}: no data`,
-        });
+        if (result.scrape) {
+          this.retryCount.delete(profileId);
+          this.logs.logEvent({ type: 'fetch', profileId, message: `${profile.name}: scraped + saved` });
+        } else {
+          shouldRetry = true;
+          this.logs.logEvent({ type: 'fetch', profileId, message: `${profile.name}: no data (will retry)` });
+        }
       }
     } catch (err: any) {
+      shouldRetry = true;
       this.logger.error(`Scheduled fetch failed for ${profileName || profileId}: ${err.message}`);
       this.logs.logEvent({ type: 'error', profileId, message: `Fetch error: ${err.message}` });
     } finally {
       this.running.delete(profileId);
-      this.scheduleFetch(profileId);
+      if (shouldRetry) {
+        const retries = this.retryCount.get(profileId) ?? 0;
+        if (retries < this.MAX_RETRIES) {
+          this.retryCount.set(profileId, retries + 1);
+          this.logger.log(`Retry ${retries + 1}/${this.MAX_RETRIES} for ${profileName || profileId} in ${this.RETRY_DELAY_MS / 1000}s`);
+          this.scheduleFetch(profileId, this.RETRY_DELAY_MS);
+        } else {
+          this.retryCount.delete(profileId);
+          this.logger.warn(`${profileName || profileId}: max retries reached, waiting full interval`);
+          this.logs.logEvent({ type: 'fetch', profileId, message: `${profileName}: max retries reached, next attempt in ${Math.round(this.settings.fetch.intervalMs / 60000)} min` });
+          this.scheduleFetch(profileId);
+        }
+      } else {
+        this.retryCount.delete(profileId);
+        this.scheduleFetch(profileId);
+      }
     }
   }
 
