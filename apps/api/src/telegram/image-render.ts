@@ -1,6 +1,6 @@
 import { chromium, Browser } from 'playwright';
 import { COMMON_FIELDS, COMMON_LABELS, ParseResult } from '../scraper/parsers/common';
-import { convertedLabels, CurrencyInfo } from '../common/currency';
+import { convertedLabels, CurrencyInfo, fmtCurrency } from '../common/currency';
 
 let browserPromise: Promise<Browser> | null = null;
 
@@ -150,22 +150,27 @@ const BASE_STYLES = `
 
 export interface SummaryPlatform {
   kind: string;
+  currency: string;
   count: number;
   dep: number;
   with: number;
-  convLabels?: string[];
+  depUsd: number;
+  withUsd: number;
+  netUsd: number;
 }
 
 function summaryCardHtml(
   period: string,
   dateLabel: string,
   platforms: SummaryPlatform[],
-  totalDep: number,
-  totalWith: number,
+  totalDepUsd: number,
+  totalWithUsd: number,
   fetched: number,
   total: number,
   missingNames?: string[],
 ): string {
+  const fc = (n: number, cur: string) => esc(fmtCurrency(n, cur));
+
   const platformBlocks = platforms.map((p) => {
     const net = p.dep - p.with;
     return `
@@ -175,15 +180,26 @@ function summaryCardHtml(
           <span class="plat-count">${p.count} profile${p.count > 1 ? 's' : ''}</span>
         </div>
         <div class="plat-grid">
-          <div class="plat-metric"><span class="plat-label">Deposits</span><span class="plat-val dep">${fmtNum(p.dep)}</span></div>
-          <div class="plat-metric"><span class="plat-label">Withdrawals</span><span class="plat-val">${fmtNum(p.with)}</span></div>
-          <div class="plat-metric"><span class="plat-label">Net Flow</span><span class="plat-val ${net >= 0 ? 'pos' : 'neg'}">${net >= 0 ? '+' : ''}${fmtNum(net)}</span></div>
+          <div class="plat-metric">
+            <span class="plat-label">Deposits</span>
+            <span class="plat-val dep">${fc(p.dep, p.currency)}</span>
+            <span class="plat-usd">${fc(p.depUsd, 'USD')}</span>
+          </div>
+          <div class="plat-metric">
+            <span class="plat-label">Withdrawals</span>
+            <span class="plat-val">${fc(p.with, p.currency)}</span>
+            <span class="plat-usd">${fc(p.withUsd, 'USD')}</span>
+          </div>
+          <div class="plat-metric">
+            <span class="plat-label">Net Flow</span>
+            <span class="plat-val ${net >= 0 ? 'pos' : 'neg'}">${net >= 0 ? '+' : ''}${fc(net, p.currency)}</span>
+            <span class="plat-usd ${p.netUsd >= 0 ? 'pos' : 'neg'}">${p.netUsd >= 0 ? '+' : ''}${fc(p.netUsd, 'USD')}</span>
+          </div>
         </div>
-        ${p.convLabels?.length ? `<div class="plat-conv">${p.convLabels.map(esc).join(' · ')}</div>` : ''}
       </div>`;
   }).join('');
 
-  const totalNet = totalDep - totalWith;
+  const totalNetUsd = totalDepUsd - totalWithUsd;
 
   return `<!doctype html><html><head><meta charset="utf-8" /><style>
     ${BASE_STYLES}
@@ -199,7 +215,9 @@ function summaryCardHtml(
     .plat-val.dep { color: #82aaff; }
     .plat-val.pos { color: #6ce19a; }
     .plat-val.neg { color: #ff5d5d; }
-    .plat-conv { font-size: 11px; color: #6ce19a; margin-top: 8px; font-weight: 500; }
+    .plat-usd { font-size: 11px; font-weight: 500; color: #8a929e; }
+    .plat-usd.pos { color: rgba(108,225,154,0.6); }
+    .plat-usd.neg { color: rgba(255,93,93,0.6); }
     .total-bar { background: #0f1115; border: 1px solid #3a3f4b; border-radius: 12px; padding: 16px 18px; }
     .total-label { font-size: 11px; font-weight: 700; color: #8a929e; text-transform: uppercase; letter-spacing: 0.08em; margin-bottom: 10px; }
     .total-grid { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
@@ -215,11 +233,11 @@ function summaryCardHtml(
       <div class="divider"></div>
       ${platformBlocks}
       <div class="total-bar">
-        <div class="total-label">Total</div>
+        <div class="total-label">Total (USD)</div>
         <div class="total-grid">
-          <div class="plat-metric"><span class="plat-label">Deposits</span><span class="total-val dep">${fmtNum(totalDep)}</span></div>
-          <div class="plat-metric"><span class="plat-label">Withdrawals</span><span class="total-val">${fmtNum(totalWith)}</span></div>
-          <div class="plat-metric"><span class="plat-label">Net Flow</span><span class="total-val ${totalNet >= 0 ? 'pos' : 'neg'}">${totalNet >= 0 ? '+' : ''}${fmtNum(totalNet)}</span></div>
+          <div class="plat-metric"><span class="plat-label">Deposits</span><span class="total-val dep">${fc(totalDepUsd, 'USD')}</span></div>
+          <div class="plat-metric"><span class="plat-label">Withdrawals</span><span class="total-val">${fc(totalWithUsd, 'USD')}</span></div>
+          <div class="plat-metric"><span class="plat-label">Net Flow</span><span class="total-val ${totalNetUsd >= 0 ? 'pos' : 'neg'}">${totalNetUsd >= 0 ? '+' : ''}${fc(totalNetUsd, 'USD')}</span></div>
         </div>
       </div>
       ${missingNames?.length ? `<div class="missing">⚠️ Not fetched: ${missingNames.slice(0, 5).map(esc).join(', ')}${missingNames.length > 5 ? ` +${missingNames.length - 5} more` : ''}</div>` : ''}
@@ -232,8 +250,8 @@ export async function renderSummaryCard(
   period: string,
   dateLabel: string,
   platforms: SummaryPlatform[],
-  totalDep: number,
-  totalWith: number,
+  totalDepUsd: number,
+  totalWithUsd: number,
   fetched: number,
   total: number,
   missingNames?: string[],
@@ -242,7 +260,7 @@ export async function renderSummaryCard(
   try {
     const browser = await getBrowser();
     page = await browser.newPage({ deviceScaleFactor: 3 });
-    await page.setContent(summaryCardHtml(period, dateLabel, platforms, totalDep, totalWith, fetched, total, missingNames), { waitUntil: 'load' });
+    await page.setContent(summaryCardHtml(period, dateLabel, platforms, totalDepUsd, totalWithUsd, fetched, total, missingNames), { waitUntil: 'load' });
     const el = await page.$('#card');
     if (!el) return null;
     return (await el.screenshot({ type: 'png' })) as Buffer;

@@ -14,7 +14,7 @@ import {
   type RankingEntry,
   type StatusGroup,
 } from './image-render';
-import { currencyForPlatform, getExchangeRates, convertedLabels, CurrencyInfo } from '../common/currency';
+import { currencyForPlatform, getExchangeRates, convertedLabels, convert, CurrencyInfo } from '../common/currency';
 
 export interface TelegramFeatures {
   summary: boolean;
@@ -1189,10 +1189,20 @@ export class TelegramService implements OnModuleInit, OnModuleDestroy {
       let png: Buffer | null = null;
       if (this.settings.summaryImage) {
         const imgRates = rates || await getExchangeRates();
+        let totalDepUsd = 0;
+        let totalWithUsd = 0;
         const platformData: SummaryPlatform[] = Object.entries(byPlatform).map(([kind, data]) => {
           const currency = currencyForPlatform(kind);
-          const convLabels = imgRates ? convertedLabels(data.dep, currency, imgRates) : [];
-          return { kind, count: data.count, dep: data.dep, with: data.with, convLabels };
+          let depUsd = 0, withUsd = 0;
+          if (imgRates) {
+            const dU = convert(data.dep, currency, 'USD', imgRates);
+            const wU = convert(data.with, currency, 'USD', imgRates);
+            depUsd = dU ?? 0;
+            withUsd = wU ?? 0;
+            totalDepUsd += depUsd;
+            totalWithUsd += withUsd;
+          }
+          return { kind, currency, count: data.count, dep: data.dep, with: data.with, depUsd, withUsd, netUsd: depUsd - withUsd };
         });
         const missing = profiles.filter((p) => !scrapes.find((s) => s.profileId === p.id));
         const imgStatusEmoji: Record<string, string> = {
@@ -1200,7 +1210,7 @@ export class TelegramService implements OnModuleInit, OnModuleDestroy {
         };
         const missingNames = missing.map((p) => `${imgStatusEmoji[p.status || 'NEVER'] || '❓'}${p.name}`);
         png = await renderSummaryCard(
-          periodLabel, dateLabel, platformData, totalDep, totalWith, totalProfiles, profiles.length, missingNames,
+          periodLabel, dateLabel, platformData, totalDepUsd, totalWithUsd, totalProfiles, profiles.length, missingNames,
         );
       }
 
