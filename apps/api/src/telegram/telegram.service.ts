@@ -373,10 +373,16 @@ export class TelegramService implements OnModuleInit, OnModuleDestroy {
     return false;
   }
 
+  private isGroupChat(chat: any): boolean {
+    return chat?.type === 'group' || chat?.type === 'supergroup';
+  }
+
   private async handleMessage(msg: any) {
     const chatId = msg.chat?.id;
     if (chatId == null) return;
     const username = msg.from?.username;
+
+    if (this.isGroupChat(msg.chat)) return;
 
     if (!this.isAllowed(chatId, username)) {
       this.recordActivity('telegram', tgActor(chatId, username), 'access_denied', '', msg.text ? `msg: ${msg.text.slice(0, 40)}` : '');
@@ -397,6 +403,11 @@ export class TelegramService implements OnModuleInit, OnModuleDestroy {
     const chatId = cq.message?.chat?.id;
     const messageId = cq.message?.message_id;
     const data = cq.data || '';
+
+    if (this.isGroupChat(cq.message?.chat)) {
+      await this.call('answerCallbackQuery', { callback_query_id: cq.id }).catch(() => {});
+      return;
+    }
 
     if (!this.isAllowed(chatId, cq.from?.username)) {
       await this.call('answerCallbackQuery', {
