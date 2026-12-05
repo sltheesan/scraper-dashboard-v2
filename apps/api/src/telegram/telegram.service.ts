@@ -9,10 +9,12 @@ import {
   renderSummaryCard,
   renderRankingsCard,
   renderStatusCard,
+  renderBothCard,
   closeRenderer,
   type SummaryPlatform,
   type RankingEntry,
   type StatusGroup,
+  type BothCardData,
 } from './image-render';
 import { currencyForPlatform, getExchangeRates, convertedLabels, convert, CurrencyInfo } from '../common/currency';
 
@@ -1054,9 +1056,62 @@ export class TelegramService implements OnModuleInit, OnModuleDestroy {
       const rates = await getExchangeRates();
       const cInfo: CurrencyInfo | undefined = rates ? { currency, rates } : undefined;
 
-      const text = this.formatBothResult(profile, todayParsed, yesterdayParsed, cInfo);
+      const AMOUNT_KEYS = new Set(['totalDepositAmount', 'totalWithdrawalAmount']);
+      const SHORT_LABELS: Record<string, string> = {
+        newRegistrationCount: 'New Registrations',
+        newDepositCount: 'New Deposits',
+        totalDepositCount: 'Deposit Count',
+        totalDepositAmount: 'Deposit Amount',
+        totalWithdrawalCount: 'Withdrawal Count',
+        totalWithdrawalAmount: 'Withdrawal Amount',
+      };
 
-      await this.finishText(chatId, statusId, text, kb);
+      const rows = COMMON_FIELDS.map((k) => ({
+        label: SHORT_LABELS[k] || k,
+        yest: yesterdayParsed?.data?.[k] != null ? Number(yesterdayParsed.data[k]) : null,
+        today: todayParsed?.data?.[k] != null ? Number(todayParsed.data[k]) : null,
+        isAmount: AMOUNT_KEYS.has(k),
+      }));
+
+      const tDep = todayParsed?.data?.totalDepositAmount != null ? Number(todayParsed.data.totalDepositAmount) : 0;
+      const tWith = todayParsed?.data?.totalWithdrawalAmount != null ? Number(todayParsed.data.totalWithdrawalAmount) : 0;
+      const yDep = yesterdayParsed?.data?.totalDepositAmount != null ? Number(yesterdayParsed.data.totalDepositAmount) : 0;
+      const yWith = yesterdayParsed?.data?.totalWithdrawalAmount != null ? Number(yesterdayParsed.data.totalWithdrawalAmount) : 0;
+
+      let yestNetUsd: number | null = null;
+      let todayNetUsd: number | null = null;
+      if (rates) {
+        const yDepUsd = convert(yDep, currency, 'USD', rates);
+        const yWithUsd = convert(yWith, currency, 'USD', rates);
+        const tDepUsd = convert(tDep, currency, 'USD', rates);
+        const tWithUsd = convert(tWith, currency, 'USD', rates);
+        if (yDepUsd != null && yWithUsd != null) yestNetUsd = yDepUsd - yWithUsd;
+        if (tDepUsd != null && tWithUsd != null) todayNetUsd = tDepUsd - tWithUsd;
+      }
+
+      const cardData: BothCardData = {
+        profileName: profile.name,
+        profileKind: profile.kind,
+        currency,
+        rows,
+        yestNet: yDep - yWith,
+        todayNet: tDep - tWith,
+        yestNetUsd,
+        todayNetUsd,
+      };
+
+      if (statusId) {
+        await this.call('deleteMessage', { chat_id: chatId, message_id: statusId }).catch(() => {});
+      }
+
+      const png = await renderBothCard(cardData);
+      if (png) {
+        await this.sendPhoto(chatId, png, { reply_markup: kb });
+      } else {
+        const text = this.formatBothResult(profile, todayParsed, yesterdayParsed, cInfo);
+        await this.sendMessage(chatId, text, { parse_mode: 'HTML', reply_markup: kb });
+      }
+
       this.logs.logEvent({
         type: 'telegram',
         profileId: profile.id,

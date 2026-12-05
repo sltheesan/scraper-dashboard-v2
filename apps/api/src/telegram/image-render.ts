@@ -436,6 +436,130 @@ export async function renderStatusCard(
   }
 }
 
+// ── Both (Yesterday vs Today) Card ──
+
+export interface BothCardData {
+  profileName: string;
+  profileKind: string;
+  currency: string;
+  rows: { label: string; yest: number | null; today: number | null; isAmount: boolean }[];
+  yestNet: number;
+  todayNet: number;
+  yestNetUsd: number | null;
+  todayNetUsd: number | null;
+}
+
+function bothCardHtml(data: BothCardData): string {
+  const fc = (n: number, cur: string) => esc(fmtCurrency(n, cur));
+
+  function pctStr(yVal: number, tVal: number): string {
+    if (!yVal) return '';
+    const pct = ((tVal - yVal) / Math.abs(yVal)) * 100;
+    if (!isFinite(pct) || Math.abs(pct) < 0.1) return '';
+    return `${pct > 0 ? '+' : ''}${pct.toFixed(1)}%`;
+  }
+
+  function pctClass(yVal: number, tVal: number): string {
+    if (!yVal) return '';
+    return tVal >= yVal ? 'chg-pos' : 'chg-neg';
+  }
+
+  const tableRows = data.rows.map((r) => {
+    const yVal = r.yest ?? 0;
+    const tVal = r.today ?? 0;
+    const yStr = r.yest != null ? (r.isAmount ? fc(r.yest, data.currency) : fmtNum(r.yest)) : '—';
+    const tStr = r.today != null ? (r.isAmount ? fc(r.today, data.currency) : fmtNum(r.today)) : '—';
+    const chg = pctStr(yVal, tVal);
+    const cls = pctClass(yVal, tVal);
+    return `
+      <tr>
+        <td class="lbl">${esc(r.label)}</td>
+        <td class="val">${yStr}</td>
+        <td class="val">${tStr}</td>
+        <td class="chg ${cls}">${chg || '—'}</td>
+      </tr>`;
+  }).join('');
+
+  const netChg = pctStr(data.yestNet, data.todayNet);
+  const netCls = pctClass(data.yestNet, data.todayNet);
+
+  let usdRow = '';
+  if (data.yestNetUsd != null && data.todayNetUsd != null) {
+    const usdChg = pctStr(data.yestNetUsd, data.todayNetUsd);
+    const usdCls = pctClass(data.yestNetUsd, data.todayNetUsd);
+    usdRow = `
+      <tr class="usd-row">
+        <td class="lbl"></td>
+        <td class="val usd">${data.yestNetUsd >= 0 ? '+' : ''}${fc(data.yestNetUsd, 'USD')}</td>
+        <td class="val usd">${data.todayNetUsd >= 0 ? '+' : ''}${fc(data.todayNetUsd, 'USD')}</td>
+        <td class="chg ${usdCls}">${usdChg || '—'}</td>
+      </tr>`;
+  }
+
+  const timeStr = new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Bangkok' });
+
+  return `<!doctype html><html><head><meta charset="utf-8" /><style>
+    ${BASE_STYLES}
+    .badge { font-size: 12px; font-weight: 600; color: #82aaff; background: rgba(79,140,255,0.15); padding: 4px 10px; border-radius: 999px; }
+    table { width: 100%; border-collapse: collapse; }
+    th { font-size: 10px; font-weight: 700; color: #8a929e; text-transform: uppercase; letter-spacing: 0.05em; padding: 6px 8px; text-align: right; }
+    th:first-child { text-align: left; }
+    td { padding: 8px 8px; font-size: 14px; font-weight: 600; color: #e6e8eb; border-top: 1px solid #262a33; }
+    td.lbl { font-size: 13px; color: #c0c4cc; font-weight: 500; }
+    td.val { text-align: right; font-variant-numeric: tabular-nums; }
+    td.chg { text-align: right; font-size: 12px; font-weight: 700; color: #8a929e; min-width: 60px; }
+    .chg-pos { color: #6ce19a !important; }
+    .chg-neg { color: #ff5d5d !important; }
+    tr.net-row td { border-top: 2px solid #3a3f4b; }
+    tr.net-row td.val { font-size: 16px; font-weight: 700; }
+    tr.net-row td.val.pos { color: #6ce19a; }
+    tr.net-row td.val.neg { color: #ff5d5d; }
+    tr.usd-row td { border-top: none; padding-top: 2px; }
+    td.usd { font-size: 11px; font-weight: 500; color: #8a929e; }
+  </style></head><body>
+    <div id="card">
+      <div class="head">
+        <div>
+          <div class="title">${esc(data.profileName)}</div>
+          <div class="sub">${esc(data.profileKind)} · Yesterday vs Today · ${timeStr}</div>
+        </div>
+        <div class="badge">📊 Both</div>
+      </div>
+      <div class="divider"></div>
+      <table>
+        <thead><tr><th>Metric</th><th>Yesterday</th><th>Today</th><th>Change</th></tr></thead>
+        <tbody>
+          ${tableRows}
+          <tr class="net-row">
+            <td class="lbl" style="font-weight:700; color:#e6e8eb">Net Flow</td>
+            <td class="val ${data.yestNet >= 0 ? 'pos' : 'neg'}">${data.yestNet >= 0 ? '+' : ''}${fc(data.yestNet, data.currency)}</td>
+            <td class="val ${data.todayNet >= 0 ? 'pos' : 'neg'}">${data.todayNet >= 0 ? '+' : ''}${fc(data.todayNet, data.currency)}</td>
+            <td class="chg ${netCls}">${netChg || '—'}</td>
+          </tr>
+          ${usdRow}
+        </tbody>
+      </table>
+      <div class="foot"><span class="dot"></span>Scraper Dashboard</div>
+    </div>
+  </body></html>`;
+}
+
+export async function renderBothCard(data: BothCardData): Promise<Buffer | null> {
+  let page;
+  try {
+    const browser = await getBrowser();
+    page = await browser.newPage({ deviceScaleFactor: 3 });
+    await page.setContent(bothCardHtml(data), { waitUntil: 'load' });
+    const el = await page.$('#card');
+    if (!el) return null;
+    return (await el.screenshot({ type: 'png' })) as Buffer;
+  } catch {
+    return null;
+  } finally {
+    if (page) await page.close().catch(() => {});
+  }
+}
+
 export async function closeRenderer(): Promise<void> {
   if (!browserPromise) return;
   try {
